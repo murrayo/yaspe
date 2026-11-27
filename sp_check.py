@@ -674,6 +674,13 @@ def build_log(sp_dict):
 
         sp_dict["globals total MB"] = globals_total
 
+        # CPF globals order is 2K,4K,8K,16K,32K,64K block sizes (MB each).
+        # Skip when CPF is zero: the total came from mgstat, split is unknown.
+        if sum(filled_parts) > 0:
+            filled_parts += [0] * (6 - len(filled_parts))
+            sp_dict["globals 8K MB"] = filled_parts[2]
+            sp_dict["globals 64K MB"] = filled_parts[5]
+
     if "routines" in sp_dict:
         routines = sp_dict["routines"].split(",")
         routines_total = 0
@@ -1543,6 +1550,9 @@ def build_log(sp_dict):
     log += f"Processor model  : {sp_dict['processor model']}\n"
     log += f"Memory           : {sp_dict['memory GB']} GB\n"
     log += f"Shared memory    : {sp_dict['shared memory calc']} = {int(sp_dict['shared memory MB']):,} MB\n"
+    if "globals 8K MB" in sp_dict:
+        log += f"Globals 8K       : {int(sp_dict['globals 8K MB']):,} MB\n"
+        log += f"Globals 64K      : {int(sp_dict['globals 64K MB']):,} MB\n"
     log += f"Version          : {sp_dict['version string']}\n"
     log += f"Date collected   : {sp_dict['profile run']}\n"
     if "SystemMode" in sp_dict:
