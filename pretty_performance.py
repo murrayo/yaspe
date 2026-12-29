@@ -10,7 +10,6 @@ import re
 import pandas as pd
 import matplotlib as mpl
 mpl.use("Agg")
-import seaborn as sns
 import string
 
 from datetime import date, datetime, timedelta
@@ -89,7 +88,7 @@ def fix_index(df):
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", category=UserWarning)
         try:
-            df.index = pd.to_datetime(df["datetime"], infer_datetime_format=True)
+            df.index = pd.to_datetime(df["datetime"])
         except Exception as e:
             print(f"Error parsing dates: {e}")
             print("Sample date strings:", df["datetime"].head().tolist())
@@ -616,7 +615,7 @@ def mainline(db_filename, zoom_start, zoom_end, plot_d, config, include_iostat_p
                 pass  # Keep as is if it can't be converted
 
         # Then perform the resampling and interpolation
-        df_master_vm = df_master_vm.reset_index().set_index("datetime").resample("1S").interpolate(method="linear")
+        df_master_vm = df_master_vm.reset_index().set_index("datetime").resample("1s").interpolate(method="linear")
 
         # Get mgstat
         df_master_mg = get_subset_dataframe(db, "mgstat")
@@ -636,7 +635,7 @@ def mainline(db_filename, zoom_start, zoom_end, plot_d, config, include_iostat_p
         df_master_mg = (
             df_master_mg.reset_index()
             .set_index("datetime")
-            .resample("1S", convention="start")
+            .resample("1s", convention="start")
             .interpolate(method="linear")
         )
 
@@ -681,7 +680,7 @@ def mainline(db_filename, zoom_start, zoom_end, plot_d, config, include_iostat_p
         df_merged_disks = (
             df_merged_disks.reset_index()
             .set_index("datetime")
-            .resample("1S", convention="start")
+            .resample("1s", convention="start")
             .interpolate(method="linear")
         )
 
