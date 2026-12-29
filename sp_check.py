@@ -596,14 +596,14 @@ def build_log(sp_dict):
                 sp_dict["number cpus"] = item.split("=")[1].split(":")[0]
             if "globalbuffers" in item:
                 # e.g. globalbuffers=3984MB:0^0^3984^0^0^0
-                gb_value = item.split("=")[1].split("MB")[0]
+                gb_value = item.partition("=")[2].split("MB")[0]
                 try:
                     mgstat_globalbuffers_mb = int(gb_value)
                 except ValueError:
                     mgstat_globalbuffers_mb = 0
             if "routinebuffers" in item:
                 # e.g. routinebuffers=299MB:0^37^0^112^0^150
-                rb_value = item.split("=")[1].split("MB")[0]
+                rb_value = item.partition("=")[2].split("MB")[0]
                 try:
                     mgstat_routinebuffers_mb = int(rb_value)
                 except ValueError:
@@ -661,21 +661,23 @@ def build_log(sp_dict):
         # Calculate the sum of all parts
         globals_total = sum(filled_parts)
 
-        # If globals is zero in CPF, use value from mgstat header
-        if globals_total == 0 and mgstat_globalbuffers_mb > 0:
-            globals_total = mgstat_globalbuffers_mb
+        if globals_total == 0:
+            if mgstat_globalbuffers_mb > 0:
+                globals_total = mgstat_globalbuffers_mb
+                size_note = "The actual value in use has been read from the mgstat header instead."
+            else:
+                size_note = "No size is available from mgstat. The shared memory total excludes global buffers."
             warn_count += 1
-            sp_dict[f"warning {warn_count}"] = f"globals is set to zero in the CPF file"
+            sp_dict[f"warning {warn_count}"] = "globals is set to zero in the CPF file"
             sp_dict[f"warning {warn_count} explanation"] = (
                 "Global buffers are the main in-memory cache for database blocks. A zero CPF value means "
-                "IRIS is using a built-in default which may be much smaller than optimal for this system. "
-                "The actual value in use has been read from the mgstat header instead."
+                f"IRIS is using a built-in default which may be much smaller than optimal for this system. {size_note}"
             )
 
         sp_dict["globals total MB"] = globals_total
 
         # CPF globals order is 2K,4K,8K,16K,32K,64K block sizes (MB each).
-        # Skip when CPF is zero: the total came from mgstat, split is unknown.
+        # The block size split is unknown when the CPF uses automatic sizing.
         if sum(filled_parts) > 0:
             filled_parts += [0] * (6 - len(filled_parts))
             sp_dict["globals 8K MB"] = filled_parts[2]
@@ -687,15 +689,17 @@ def build_log(sp_dict):
         for item in routines:
             routines_total += int(item)
 
-        # If routines is zero in CPF, use value from mgstat header
-        if routines_total == 0 and mgstat_routinebuffers_mb > 0:
-            routines_total = mgstat_routinebuffers_mb
+        if routines_total == 0:
+            if mgstat_routinebuffers_mb > 0:
+                routines_total = mgstat_routinebuffers_mb
+                size_note = "The actual value has been read from the mgstat header instead."
+            else:
+                size_note = "No size is available from mgstat. The shared memory total excludes routine buffers."
             warn_count += 1
-            sp_dict[f"warning {warn_count}"] = f"routines is set to zero in the CPF file"
+            sp_dict[f"warning {warn_count}"] = "routines is set to zero in the CPF file"
             sp_dict[f"warning {warn_count} explanation"] = (
                 "Routine buffers cache compiled ObjectScript code in memory. A zero CPF value means IRIS "
-                "is using its default, which may be undersized. The actual value has been read from the "
-                "mgstat header instead."
+                f"is using its default, which may be undersized. {size_note}"
             )
 
         sp_dict["routines total MB"] = routines_total
