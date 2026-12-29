@@ -162,8 +162,8 @@ def _make_mgstat_df():
 def test_compute_baselines_returns_expected_keys():
     df = _make_mgstat_df()
     baselines = _compute_baselines(df, ["Glorefs", "PhyRds"])
-    assert "09:00–11:30" in baselines
-    period = baselines["09:00–11:30"]
+    assert ("Thursday", "09:00–11:30") in baselines
+    period = baselines[("Thursday", "09:00–11:30")]
     assert "Glorefs" in period
     assert "mean" in period["Glorefs"]
     assert "sigma" in period["Glorefs"]
@@ -174,7 +174,7 @@ def test_compute_baselines_returns_expected_keys():
 def test_compute_baselines_values():
     df = _make_mgstat_df()
     baselines = _compute_baselines(df, ["Glorefs"])
-    g = baselines["09:00–11:30"]["Glorefs"]
+    g = baselines[("Thursday", "09:00–11:30")]["Glorefs"]
     assert abs(g["mean"] - 1000.0) < 1.0
     assert g["max"] == 1200.0
 

@@ -262,6 +262,23 @@ def test_build_llm_context_json_serialisable():
     conn.close()
 
 
+def test_baselines_keep_the_same_period_on_different_weekdays():
+    conn = _make_sqlite_with_data()
+    try:
+        conn.execute("""
+            INSERT INTO mgstat
+            SELECT '2024/01/16', RunTime, Glorefs * 2, PhyRds, PhyWrs, Gloupds,
+                   Jrnwrts, WDQsz, Rdratio, RouLaS, Seize, ASeize FROM mgstat
+        """)
+        ctx = build_llm_context(conn, {})
+    finally:
+        conn.close()
+
+    baselines = json.loads(json.dumps(ctx))["baselines"]
+    assert baselines["Monday 09:00–11:30"]["Glorefs"]["mean"] == 10950
+    assert baselines["Tuesday 09:00–11:30"]["Glorefs"]["mean"] == 21900
+
+
 # ---- Task 3 additions ----
 from llm_context import export_llm_context
 

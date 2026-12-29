@@ -962,7 +962,10 @@ def build_llm_context(
         "context":        context,
         "system":         facts,
         "collection":     collection,
-        "baselines":      baselines,
+        "baselines": {
+            f"{weekday} {period}": metrics
+            for (weekday, period), metrics in baselines.items()
+        },
         "findings":       [_serialise_finding(f) for f in all_findings],
         "period_stats":   period_stats,
         "key_metrics":    key_metrics,
@@ -1127,7 +1130,7 @@ def _render_markdown(ctx: dict) -> str:
     baselines = ctx.get("baselines") or {}
     if baselines:
         rows = ["## Baselines", "",
-                "Per IRIS Health Monitor period, from full-resolution mgstat.", "",
+                "Per weekday and IRIS Health Monitor period, from full-resolution mgstat.", "",
                 "| Period | Metric | Mean | Sigma | p95 | Max |", "|---|---|---|---|---|---|"]
         for period, metrics in baselines.items():
             for metric, stats in metrics.items():
