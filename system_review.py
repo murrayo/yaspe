@@ -61,6 +61,14 @@ def vmstat_cpu_title(yaspe_yaml):
     return f"{cpu_label} {model.strip()} - " if cpu_label else f"{model.strip()} - "
 
 
+def has_business_hours_samples(df, start, end, name):
+    """False, with a message, when the capture has no samples inside business hours."""
+    if df.between_time(start, end).empty:
+        print(f"No {name} samples between {start} and {end}, continuing without business hours charts")
+        return False
+    return True
+
+
 def system_charts(base_file_path):
     csv_needed = False
 
@@ -89,7 +97,8 @@ def system_charts(base_file_path):
         os.makedirs(output_file_path_txt)
 
     # Business hours
-    if site_survey_input["Business Hours"]["use business hours"]:
+    use_business_hours = site_survey_input["Business Hours"]["use business hours"]
+    if use_business_hours:
         business_hours_start = str(site_survey_input["Business Hours"]["start of day"])
         business_hours_end = str(site_survey_input["Business Hours"]["end of day"])
 
@@ -135,6 +144,10 @@ def system_charts(base_file_path):
     vmstat_date_format = f'{site_survey_input["System"]["vmstat date format"]}'
     df, date_string = what_date_format(df, vmstat_date_format, "datetime", "vmstat")
 
+    # Fall back to no business hours if the capture was taken outside them
+    if use_business_hours:
+        use_business_hours = has_business_hours_samples(df, business_hours_start, business_hours_end, "vmstat")
+
     df["Total CPU"] = 100 - df["id"]
 
     # Remove newer or discontinued column names
@@ -166,13 +179,13 @@ def system_charts(base_file_path):
         peak_zoom = True
 
         peak_minutes = site_survey_input["Peak minutes"]
-        peak_minutes_sample = f'{str(site_survey_input["Peak minutes"])}T'
+        peak_minutes_sample = f'{str(site_survey_input["Peak minutes"])}min'
 
     else:
         peak_zoom = False
 
     # Redo charts for business hours
-    if site_survey_input["Business Hours"]["use business hours"] and single_day:
+    if use_business_hours and single_day:
         df_zoom = df.between_time(business_hours_start, business_hours_end)
 
         chart_output.chart_vmstat(
@@ -242,12 +255,16 @@ def system_charts(base_file_path):
 
     df, date_string = what_date_format(df, mgstat_date_format, "datetime", "mgstat")
 
+    # Fall back to no business hours if the capture was taken outside them
+    if use_business_hours:
+        use_business_hours = has_business_hours_samples(df, business_hours_start, business_hours_end, "mgstat")
+
     # Remove newer or discontinued column names
     site_survey_input["mgstat columns"] = [col for col in site_survey_input["mgstat columns"] if col in df.columns]
 
     chart_output.chart_mgstat(df, site_survey_input, base_file_path=base_file_path, charts_path=charts_path)
 
-    if site_survey_input["Business Hours"]["use business hours"] and single_day:
+    if use_business_hours and single_day:
         df_zoom = df.between_time(business_hours_start, business_hours_end)
 
         chart_output.chart_mgstat(
@@ -318,6 +335,10 @@ def system_charts(base_file_path):
 
     df, date_string = what_date_format(df, iostat_date_format, "datetime", "iostat")
 
+    # Fall back to no business hours if the capture was taken outside them
+    if use_business_hours:
+        use_business_hours = has_business_hours_samples(df, business_hours_start, business_hours_end, "iostat")
+
     # Remove duplicate rows (e.g. from append) Do not do this at higher level else devices will disappear
     df = df.drop_duplicates(subset=["RunDate", "RunTime", "Device"])
 
@@ -380,7 +401,7 @@ def system_charts(base_file_path):
     # Chart functions
     chart_output.chart_iostat(df_pivot, site_survey_input, base_file_path=base_file_path, charts_path=charts_path)
 
-    if site_survey_input["Business Hours"]["use business hours"]:
+    if use_business_hours:
         if peak_zoom:
             df_pivot_zoom = df_pivot.between_time(business_hours_start, business_hours_end)
 
@@ -447,7 +468,7 @@ def system_charts(base_file_path):
             if "w/s Database" in df_pivot.columns:
                 # Resample the data at x-minute frequency
                 filtered_df = df_pivot[df_pivot["w/s Database"] != 0]
-                resampled_data = filtered_df["w/s Database"].resample(peak_minutes_sample * 80)
+                resampled_data = filtered_df["w/s Database"].resample(peak_minutes_sample)
 
                 # Calculate the mean for each x-minute period
                 mean_values = resampled_data.mean()
