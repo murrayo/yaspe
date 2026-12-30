@@ -119,6 +119,31 @@ def _strip_cpf_comment(line):
     return line[:m.start()].rstrip() + "\n"
 
 
+# CPF [config] memlock bit flags
+# https://docs.intersystems.com/irislatest/csp/docbook/DocBook.UI.Page.cls?KEY=RACS_memlock
+MEMLOCK_LARGE_PAGES_DISABLED = 32
+MEMLOCK_LARGE_PAGES_REQUIRED = 64
+MEMLOCK_BACKOFF_DISABLED = 128
+_MEMLOCK_FLAGS = {
+    1: "LockSharedMemory",
+    8: "LockTextSegment",
+    MEMLOCK_LARGE_PAGES_DISABLED: "LargePagesDisabled",
+    MEMLOCK_LARGE_PAGES_REQUIRED: "LargePagesRequired",
+    MEMLOCK_BACKOFF_DISABLED: "BackoffDisabled",
+}
+
+
+def describe_memlock(value):
+    """Decode memlock, e.g. 192 -> 'memlock=192 (LargePagesRequired + BackoffDisabled)'."""
+    if value == 0:
+        return "memlock=0 (default, no flags set)"
+    names = [name for bit, name in _MEMLOCK_FLAGS.items() if value & bit]
+    unknown = value & ~sum(_MEMLOCK_FLAGS)
+    if unknown:
+        names.append(f"undocumented bits {unknown}")
+    return f"memlock={value} ({' + '.join(names)})"
+
+
 def system_check(input_file):
     sp_dict = {}
     operating_system = ""
@@ -1215,18 +1240,62 @@ def build_log(sp_dict):
 
     # memory comes from Linux free or from Windows info
 
-    if "memlock" in sp_dict:
-        if sp_dict.get("operating system") == "Windows":
-            pass  # memlock is a Linux/AIX concept; not applicable on Windows
-        elif int(sp_dict["memlock"]) == 0:
+    # CPF memlock bit flags. Not the same thing as the ulimit "max locked memory" check below.
+    if sp_dict.get("memlock", "").isdecimal():
+        memlock = int(sp_dict["memlock"])
+        memlock_text = describe_memlock(memlock)
+        if memlock & MEMLOCK_LARGE_PAGES_DISABLED:
             warn_count += 1
-            sp_dict[f"warning {warn_count}"] = f"memlock={sp_dict['memlock']} does not enforce Huge/Large pages"
+            sp_dict[f"warning {warn_count}"] = f"{memlock_text} disables Huge/Large pages"
             sp_dict[f"warning {warn_count} explanation"] = (
-                "memlock controls how much memory a process may lock into RAM. HugePages themselves "
-                "are not swappable, but memlock can still matter when IRIS is configured to explicitly "
-                "lock memory or enforce startup behaviour. Review IRIS and operating-system guidance "
-                "to determine whether memlock should be unlimited or set large enough for the IRIS "
-                "shared memory footprint."
+                "The LargePagesDisabled flag (32) in the CPF memlock parameter stops IRIS using Huge/Large "
+                "pages for shared memory, even if the operating system has them configured. It also causes "
+                "LargePagesRequired (64) to be ignored. Remove this flag unless there is a specific reason "
+                "for it. An IRIS restart is required for the change to take effect."
+            )
+        elif memlock & MEMLOCK_LARGE_PAGES_REQUIRED:
+            pass_count += 1
+            sp_dict[f"pass {pass_count}"] = f"{memlock_text} enforces Huge/Large pages"
+            sp_dict[f"pass {pass_count} explanation"] = (
+                "The LargePagesRequired flag (64) in the CPF memlock parameter makes IRIS startup abort "
+                "rather than silently fall back to small pages. Without BackoffDisabled (128), IRIS may "
+                "still start with less shared memory than configured; memlock=192 sets both flags."
+            )
+        else:
+            warn_count += 1
+            sp_dict[f"warning {warn_count}"] = f"{memlock_text} does not enforce Huge/Large pages"
+            sp_dict[f"warning {warn_count} explanation"] = (
+                "The CPF memlock parameter is a set of flags controlling how IRIS allocates shared memory at "
+                "startup. Without LargePagesRequired (64), IRIS falls back to small pages if it cannot "
+                "allocate enough Huge/Large pages, which can go unnoticed and reduce performance. Consider "
+                "memlock=64, or memlock=192 to also stop startup if the full configured memory cannot be "
+                "allocated (BackoffDisabled, 128). With these flags IRIS will not start if the pages are "
+                "unavailable, so confirm Huge/Large pages are configured and sized correctly first. An IRIS "
+                "restart is required for the change to take effect."
+            )
+
+        # Huge pages are configured, so recommend making IRIS insist on them
+        fully_enforced = (
+            memlock & MEMLOCK_LARGE_PAGES_REQUIRED
+            and memlock & MEMLOCK_BACKOFF_DISABLED
+            and not memlock & MEMLOCK_LARGE_PAGES_DISABLED
+        )
+        nr_hugepages = str(sp_dict.get("vm.nr_hugepages", ""))
+        if not fully_enforced and nr_hugepages.isdecimal() and int(nr_hugepages) > 0:
+            recommend_count += 1
+            sp_dict[f"recommend {recommend_count}"] = (
+                f"HugePages are configured: memlock=192 is recommended in the CPF file (currently {memlock}), so "
+                f"IRIS starts only if all of its shared memory is allocated in HugePages."
+            )
+            sp_dict[f"recommend {recommend_count} explanation"] = (
+                "memlock=192 combines two flags. LargePagesRequired (64) stops IRIS silently falling back to "
+                "small pages, which would leave the reserved HugePages unused, add page-table overhead and "
+                "allow shared memory to be paged out. BackoffDisabled (128) stops IRIS silently starting with "
+                "less memory, such as smaller global buffers, than configured. The result is a clear startup "
+                "failure instead of a hidden performance problem. The trade-off is that IRIS will not start if "
+                "there are not enough free HugePages, so first confirm in messages.log that shared memory is "
+                "allocated in HugePages and leave some headroom. In Kubernetes, every node that can run the "
+                "pod needs enough free HugePages. An IRIS restart is required for the change to take effect."
             )
 
     if "memory MB" in sp_dict:
