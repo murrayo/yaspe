@@ -1387,14 +1387,17 @@ def build_log(sp_dict):
                 )
 
                 recommend_count += 1
-                msg = f"Total memory is {int(sp_dict['memory MB']):,} MB, 75% of total memory is {int(sp_dict['75pct memory MB']):,} MB."
+                total_memory_mb = int(sp_dict["memory MB"])  # 0 if not found in the file
+                if total_memory_mb > 0:
+                    msg = f"Total memory is {total_memory_mb:,} MB, 75% of total memory is {int(sp_dict['75pct memory MB']):,} MB."
+                else:
+                    msg = "Total memory was not found in the file, so shared memory cannot be compared with it."
                 sp_dict[f"recommend {recommend_count}"] = msg
 
                 recommend_count += 1
-                msg = (
-                    f"Shared memory (globals+routines+gmheap+other) is {sp_dict['shared memory MB']:,} MB. "
-                    f"({round((sp_dict['shared memory MB'] / int(sp_dict['memory MB'])) * 100):,}% of total memory)."
-                )
+                msg = f"Shared memory (globals+routines+gmheap+other) is {sp_dict['shared memory MB']:,} MB."
+                if total_memory_mb > 0:
+                    msg += f" ({round((sp_dict['shared memory MB'] / total_memory_mb) * 100):,}% of total memory)."
                 sp_dict[f"recommend {recommend_count}"] = msg
 
                 recommend_count += 1
