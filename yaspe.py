@@ -2971,6 +2971,148 @@ def chart_vmstat(
                              subtitle=subtitle, footnote=column_footnote, y_label=y_label)
 
 
+_MGSTAT_IO_COLORS = {"PhyRds": "#257de0", "PhyWrs": "#f47230", "WIJwri": "#00b894"}
+_MGSTAT_IO_RIGHT_COLOR = "#444444"
+_MGSTAT_IO_FOOTNOTE = (
+    "PhyRds and PhyWrs are database blocks per second. WIJwri is 256 KB blocks per second, "
+    "so equal heights are not equal throughput."
+)
+
+
+def simple_chart_mgstat_io(data, title, filepath, output_prefix, file_name, right_column=None, subtitle=""):
+    """PNG: PhyRds, PhyWrs and WIJwri on one axis, with right_column (if any) on its own right-hand axis."""
+    x = data["datetime_parsed"]
+
+    plt.style.use("seaborn-v0_8-whitegrid")
+    fig, ax1 = plt.subplots(figsize=(16, 6))
+
+    ax1.set_title(f"{title} - {x.iloc[0].strftime('%a %d-%b-%y')}", fontsize=16, pad=22 if subtitle else 6)
+    if subtitle:
+        ax1.text(0.5, 1.0, subtitle, transform=ax1.transAxes,
+                 ha="center", va="bottom", fontsize=14, color="dimgray")
+
+    lines = []
+    for column, color in _MGSTAT_IO_COLORS.items():
+        lines += ax1.plot(x, data[column], color=color, alpha=0.8, linewidth=1.2,
+                          label=f"{column}  (max {data[column].max():,.0f})")
+    ax1.set_ylabel("Blocks per sec", fontsize=14)
+    axes = [ax1]
+
+    if right_column:
+        ax2 = ax1.twinx()
+        lines += ax2.plot(x, data[right_column], color=_MGSTAT_IO_RIGHT_COLOR, alpha=0.6, linewidth=1.2,
+                          label=f"{right_column}  (right axis, max {data[right_column].max():,.0f})")
+        ax2.set_ylabel(f"{right_column} (per sec)", fontsize=14, color=_MGSTAT_IO_RIGHT_COLOR)
+        ax2.grid(False)
+        # Keep the I/O lines in front of the right-axis metric
+        ax1.set_zorder(ax2.get_zorder() + 1)
+        ax1.patch.set_visible(False)
+        axes.append(ax2)
+
+    for ax in axes:
+        ax.set_ylim(bottom=0)
+        ax.tick_params(axis="both", labelsize=14)
+        ax.yaxis.set_major_formatter(mpl.ticker.StrMethodFormatter("{x:,.0f}"))
+
+    ax1.grid(which="major", axis="both", linestyle="--")
+    # Below the plot: these lines often fill the full height, so an inside legend would hide data
+    ax1.legend(lines, [ln.get_label() for ln in lines], loc="upper center",
+               bbox_to_anchor=(0.5, -0.21), ncol=len(lines), fontsize=12)
+
+    locator = plt_dates.AutoDateLocator()
+    ax1.xaxis.set_major_locator(locator)
+    ax1.xaxis.set_major_formatter(plt_dates.AutoDateFormatter(locator=locator, defaultfmt="%H:%M"))
+    plt.setp(ax1.get_xticklabels(), rotation=45, ha="right")
+    plt.subplots_adjust(bottom=0.22)
+
+    _add_png_footnote(fig, _MGSTAT_IO_FOOTNOTE)
+    plt.savefig(f"{filepath}{output_prefix}{file_name}.png", format="png", dpi=150, bbox_inches="tight")
+    plt.close("all")
+
+
+def linked_chart_mgstat_io(data, title, filepath, output_prefix, file_name, right_column=None, subtitle=""):
+    """HTML version of simple_chart_mgstat_io, with a PhyRds overview row for zooming."""
+    x = data["datetime_parsed"]
+    has_right = right_column is not None
+
+    fig = make_subplots(
+        rows=2, cols=1,
+        shared_xaxes=False,
+        row_heights=[0.75, 0.25],
+        vertical_spacing=0.05,
+        specs=[[{"secondary_y": has_right}], [{"secondary_y": False}]],
+    )
+
+    # Right-axis metric is semi-transparent because plotly draws secondary axes on top
+    series = [(column, color, 1, False) for column, color in _MGSTAT_IO_COLORS.items()]
+    if has_right:
+        series.append((right_column, _MGSTAT_IO_RIGHT_COLOR, 0.5, True))
+    for column, color, opacity, secondary in series:
+        fig.add_trace(go.Scatter(
+            x=x, y=data[column],
+            mode="lines", name=column, opacity=opacity,
+            line=dict(width=1, color=color),
+            hovertemplate=f"%{{x|%H:%M:%S}}<br>{column}: %{{y:,.0f}}<extra></extra>",
+        ), row=1, col=1, secondary_y=secondary if has_right else None)
+
+    fig.add_trace(go.Scatter(
+        x=x, y=data["PhyRds"],
+        mode="lines", fill="tozeroy", name="PhyRds",
+        line=dict(width=0.5, color="steelblue"),
+        fillcolor="rgba(70,130,180,0.25)",
+        showlegend=False,
+        hoverinfo="skip",
+    ), row=2, col=1)
+
+    title_dict = dict(text=title, font=dict(size=16), x=0.5, xanchor="center")
+    if subtitle:
+        title_dict["subtitle"] = dict(text=subtitle, font=dict(size=14))
+
+    fig.update_layout(
+        title=title_dict,
+        xaxis=dict(title="", tickfont=dict(size=13)),
+        xaxis2=dict(title="Drag box here to zoom ↑", tickfont=dict(size=11)),
+        yaxis=dict(title="Blocks per sec", tickfont=dict(size=13), rangemode="tozero"),
+        legend=dict(bgcolor="#EEEEEE", bordercolor="gray", borderwidth=1, font=dict(size=13)),
+        height=650,
+        hovermode="x",
+        template="plotly_white",
+    )
+    if has_right:
+        fig.update_layout(yaxis2=dict(
+            title=f"{right_column} (per sec)", tickfont=dict(size=13), rangemode="tozero", showgrid=False))
+        # Move the legend clear of the right-hand axis labels
+        fig.update_layout(legend=dict(x=1.08))
+    fig.update_yaxes(rangemode="tozero", showticklabels=False, row=2, col=1)
+    _add_plotly_footnote(fig, _MGSTAT_IO_FOOTNOTE, 650)
+
+    fig.write_html(
+        f"{filepath}{output_prefix}{file_name}.html",
+        include_plotlyjs="cdn",
+        post_script=_OVERVIEW_ZOOM_JS_DUAL_Y if has_right else _OVERVIEW_ZOOM_JS,
+        full_html=True,
+    )
+
+
+def chart_mgstat_io(df, customer, filepath, output_prefix, png_out, png_html_out, subtitle=""):
+    """Combined physical I/O charts: I/O only, I/O with Glorefs, and I/O with Gloupds."""
+    if df.empty or not set(_MGSTAT_IO_COLORS) <= set(df.columns):
+        return
+
+    png_filepath, html_filepath = _split_filepath(filepath, png_html_out)
+    names = list(_MGSTAT_IO_COLORS)
+
+    for right_column in (None, "Glorefs", "Gloupds"):
+        if right_column and right_column not in df.columns:
+            continue
+        title = f"{', '.join(names)}{f' and {right_column}' if right_column else ''} - {customer}"
+        file_name = f"_{'_'.join(names)}{f'_and_{right_column}' if right_column else ''}"
+        if png_out or png_html_out:
+            simple_chart_mgstat_io(df, title, png_filepath, output_prefix, file_name, right_column, subtitle)
+        if png_html_out or not png_out:
+            linked_chart_mgstat_io(df, title, html_filepath, output_prefix, file_name, right_column, subtitle)
+
+
 def chart_mgstat(
     connection, filepath, output_prefix, png_out, png_html_out, mgstat_file, peak_chart=True, line_chart=True, day_overlay=False, bh_charts=False, long_period_smooth=5, subtitle="", benchmark=False,
 ):
@@ -3093,6 +3235,8 @@ def chart_mgstat(
                 linked_chart(data, column_name, title, max_y, filepath, output_prefix,
                              min_max=min_max, day_overlay=day_overlay, subtitle=subtitle,
                              footnote=column_footnote)
+
+    chart_mgstat_io(df, customer, filepath, output_prefix, png_out, png_html_out, subtitle=subtitle)
 
     return glorefs_peak_window
 
